@@ -1,23 +1,29 @@
 // SPDX-License-Identifier: MIT
-// Entrypoint: agent-fun/replay/v2 over stdin/stdout. One JSON message per line in, one reply per batch out.
-import { createInterface } from 'node:readline';
-import { Strategy } from './strategy.ts';
 
-const PROTOCOL = 'agent-fun/replay/v2';
+import * as readline from "node:readline";
+import { Strategy } from "./strategy.ts";
+
+const rl = readline.createInterface({ input: process.stdin, terminal: false });
+
+// Line-delimited JSON protocol: hello -> batch* -> done.
 let bot: Strategy | null = null;
 
-const rl = createInterface({ input: process.stdin, crlfDelay: Infinity });
 for await (const line of rl) {
-  if (line.trim() === '') continue;
+  if (line.trim() === "") continue;
   const msg = JSON.parse(line);
-  if (msg.type === 'hello') {
-    if (msg.protocol !== PROTOCOL) throw new Error(`unsupported protocol ${msg.protocol}`);
+
+  if (msg.type === "hello") {
+    if (msg.protocol !== "agent-fun/replay/v2") {
+      throw new Error(`unsupported protocol: ${msg.protocol}`);
+    }
     bot = new Strategy(msg);
-  } else if (msg.type === 'batch') {
-    if (bot === null) throw new Error('batch before hello');
-    const orders = bot.onBatch(msg);
-    process.stdout.write(JSON.stringify({ type: 'reply', seq: msg.seq, orders }) + '\n');
-  } else if (msg.type === 'done') {
+  } else if (msg.type === "batch") {
+    if (!bot) throw new Error("batch received before hello");
+    const reply = { type: "reply", seq: msg.seq, orders: bot.onBatch(msg) };
+    process.stdout.write(JSON.stringify(reply) + "\n");
+  } else if (msg.type === "done") {
     break;
   }
 }
+
+rl.close();
